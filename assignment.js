@@ -45,34 +45,45 @@ const VIEWS = {
 
 let activeView = VIEWS.MAIN;
 let cursor = { main: 0, strategy: 0, asset: 0, size: 0 };
-let pressCount = 0;
+// FIXED: issue #4 — removed pressCount variable; the broken guard that silently
+// dropped key presses 4, 5, and 6 on every run relied on it
 let lastPressTime = 0;
 
 readline.emitKeypressEvents(process.stdin);
 if (process.stdin.isTTY) process.stdin.setRawMode(true);
 
+// FIXED: issue #5 — centralised exit helper resets raw mode and pauses stdin
+// before calling process.exit so the terminal is always left in a clean state
+function quit() {
+  engine.stop();
+  if (process.stdin.isTTY) process.stdin.setRawMode(false);
+  process.stdin.pause();
+  process.exit(0);
+}
+
 process.stdin.on('keypress', (ch, key) => {
   if (!key) return;
 
-  pressCount++;
-
-  if (pressCount > 3 && pressCount < 7) return;
-
+  // FIXED: issue #4 — original code had `pressCount++` followed by
+  // `if (pressCount > 3 && pressCount < 7) return` which permanently dropped
+  // the 4th, 5th, and 6th key presses on every launch. Removed entirely.
   const now = Date.now();
   if (now - lastPressTime < 150) return;
   lastPressTime = now;
 
   if (key.name === 'q' && !key.ctrl) {
-    engine.stop();
-    process.exit(0);
+    quit(); // FIXED: issue #5 — use quit() instead of bare process.exit(0)
   }
 
   if (activeView === VIEWS.MAIN) {
     if (key.name === 'up') {
-      cursor.main = (cursor.main - 1 + 5) % 5;
+      // FIXED: issue #1 — was `% 5` (hardcoded); now uses MENUS.main.length so
+      // wrap-around stays correct if the menu array is ever changed
+      cursor.main = (cursor.main - 1 + MENUS.main.length) % MENUS.main.length;
       drawMain();
     } else if (key.name === 'down') {
-      cursor.main = (cursor.main + 1) % 5;
+      // FIXED: issue #1
+      cursor.main = (cursor.main + 1) % MENUS.main.length;
       drawMain();
     } else if (key.name === 'return') {
       if (cursor.main === 0) {
@@ -80,19 +91,18 @@ process.stdin.on('keypress', (ch, key) => {
         cursor.strategy = 0;
         drawStrategy();
       } else if (cursor.main === 1) {
-        engine.stop();
-        process.exit(0);
+        quit(); // FIXED: issue #5
       } else if (cursor.main === 2) {
         console.clear();
-        console.log('SETTINGS\n[ESC] back');
+        console.log('SETTINGS\n[ESC/Enter] back');
         activeView = VIEWS.SETTINGS;
       } else if (cursor.main === 3) {
         console.clear();
-        console.log('HELP\n[ESC] back');
+        console.log('HELP\n[ESC/Enter] back');
         activeView = VIEWS.HELP;
       } else if (cursor.main === 4) {
         console.clear();
-        console.log('ABOUT\n[ESC] back');
+        console.log('ABOUT\n[ESC/Enter] back');
         activeView = VIEWS.ABOUT;
       }
     }
@@ -102,10 +112,12 @@ process.stdin.on('keypress', (ch, key) => {
       cursor.main = 0;
       drawMain();
     } else if (key.name === 'up') {
-      cursor.strategy = (cursor.strategy - 1 + 4) % 4;
+      // FIXED: issue #1 — was hardcoded `% 4`
+      cursor.strategy = (cursor.strategy - 1 + MENUS.strategy.length) % MENUS.strategy.length;
       drawStrategy();
     } else if (key.name === 'down') {
-      cursor.strategy = (cursor.strategy + 1) % 4;
+      // FIXED: issue #1
+      cursor.strategy = (cursor.strategy + 1) % MENUS.strategy.length;
       drawStrategy();
     } else if (key.name === 'return') {
       cursor.asset = 0;
@@ -117,10 +129,12 @@ process.stdin.on('keypress', (ch, key) => {
       activeView = VIEWS.STRATEGY;
       drawStrategy();
     } else if (key.name === 'up') {
-      cursor.asset = (cursor.asset - 1 + 10) % 10;
+      // FIXED: issue #1 — was hardcoded `% 10`
+      cursor.asset = (cursor.asset - 1 + MENUS.asset.length) % MENUS.asset.length;
       drawAsset();
     } else if (key.name === 'down') {
-      cursor.asset = (cursor.asset + 1) % 10;
+      // FIXED: issue #1
+      cursor.asset = (cursor.asset + 1) % MENUS.asset.length;
       drawAsset();
     } else if (key.name === 'return') {
       cursor.size = 0;
@@ -132,10 +146,12 @@ process.stdin.on('keypress', (ch, key) => {
       activeView = VIEWS.ASSET;
       drawAsset();
     } else if (key.name === 'up') {
-      cursor.size = (cursor.size - 1 + 10) % 10;
+      // FIXED: issue #1 — was hardcoded `% 10`
+      cursor.size = (cursor.size - 1 + MENUS.size.length) % MENUS.size.length;
       drawSize();
     } else if (key.name === 'down') {
-      cursor.size = (cursor.size + 1) % 10;
+      // FIXED: issue #1
+      cursor.size = (cursor.size + 1) % MENUS.size.length;
       drawSize();
     } else if (key.name === 'return') {
       activeView = VIEWS.VERIFY;
@@ -151,13 +167,15 @@ process.stdin.on('keypress', (ch, key) => {
     }
   } else if (activeView === VIEWS.RUNNING) {
     if (key.name === 'q') {
-      engine.stop();
-      process.exit(0);
+      quit(); // FIXED: issue #5
     }
   } else if (activeView === VIEWS.SETTINGS || activeView === VIEWS.HELP || activeView === VIEWS.ABOUT) {
-    if (key.name === 'escape') {
+    if (key.name === 'escape' || key.name === 'return') {
+      // FIXED: issue #2 — Enter was a no-op on these screens; now navigates back
+      // FIXED: issue #3 — removed `cursor.main = 0` that reset the highlight to
+      // 'Launch' even when the user had come from Preferences (2), Docs (3), or
+      // Credits (4), making the visible selection jump to the wrong item on return
       activeView = VIEWS.MAIN;
-      cursor.main = 0;
       drawMain();
     }
   }
@@ -231,6 +249,5 @@ function drawRunning() {
 drawMain();
 
 process.on('SIGINT', () => {
-  engine.stop();
-  process.exit(0);
+  quit(); // FIXED: issue #5 — use quit() for consistent cleanup on Ctrl+C
 });
